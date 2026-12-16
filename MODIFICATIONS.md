@@ -1727,3 +1727,24 @@ naming a window handle in decimal, and that exact window is the one the foregrou
 waits up to 50 ms for the move loop to end. One `MT-leavedrop` INFO line per use. With no file --
 stock Deskflow never writes one -- the cost is one failed file open per leave and behaviour is
 unchanged.
+
+## Left-button PRESS markers: the server's own, and a client's relayed ones (2026-12-16)
+
+Files: `src/lib/server/Server.cpp` (`Server::onMouseDown`), `src/lib/client/Client.cpp`
+(`Client::mouseDown` / `Client::mouseUp`), `src/lib/base/LogOutputters.cpp` (`mtMaybePushEvent`).
+
+The MouseTransfer wrapper runs at Medium integrity. While an ELEVATED window is in front (an
+administrator console, an elevated app), Windows' UIPI makes the wrapper's `GetAsyncKeyState` read the
+left button as UP, so it never sees a click there -- a cursor theme's click animation did nothing over
+any elevated window. The core runs as LocalSystem and sees every press, so it now reports them:
+
+- the SERVER logs `mousetransfer lbutton down` on a left press, the twin of the existing
+  `mousetransfer lbutton up`;
+- a CLIENT logs `mousetransfer injected lbutton down` / `mousetransfer injected lbutton release` around
+  the left press / release the server relays to it. These are deliberately NOT the server's text: the
+  wrapper treats `mousetransfer lbutton up` as the SERVER's physical release (cross-machine drops key on
+  it, and rely on a client never logging it), and "release" keeps any substring of the client's line
+  from matching it.
+
+All three are added to the loopback event push (an elevated core's stdout is block-buffered, too late
+for an animation). **Additive logging only -- no KVM behaviour change.**

@@ -1919,6 +1919,14 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
 void Server::onMouseDown(ButtonID id)
 {
   LOG_DEBUG1("onMouseDown id=%d", id);
+  // MouseTransfer: the twin of the "lbutton up" marker below, on the LEFT-button PRESS. The wrapper
+  // runs at Medium integrity, so while an ELEVATED window is in front UIPI makes its GetAsyncKeyState
+  // read "up" and it never sees the press; this core runs as LocalSystem and always does. The wrapper
+  // uses it for a cursor theme's click animation (owner, 2026-12-16: no swipe over an elevated window).
+  // Additive log only; no behaviour change. (kButtonLeft == 1.)
+  if (id == kButtonLeft) {
+    LOG_INFO("mousetransfer lbutton down");
+  }
   assert(m_active != nullptr);
 
   // relay

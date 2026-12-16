@@ -96,8 +96,9 @@ SOCKET mtNotifySocket()
   return sock;
 }
 
-// mtMaybePushEvent sends line verbatim over loopback UDP iff it carries one of the four
-// latency-sensitive transition markers the wrapper routes event-driven. The needle set is
+// mtMaybePushEvent sends line verbatim over loopback UDP iff it carries one of the
+// latency-sensitive markers the wrapper routes event-driven: the four transitions, plus (2026-12-16)
+// the left-button press markers that drive a cursor theme's click animation. The needle set is
 // exactly the substrings the wrapper's own log classifier keys on, so the push and the log
 // carry identical information. Fire-and-forget: any sendto error (no listener yet, buffer
 // full) is ignored — the wrapper's log tail is the fallback.
@@ -107,7 +108,9 @@ void mtMaybePushEvent(const char *line)
     return;
   }
   if (std::strstr(line, "leaving screen") == nullptr && std::strstr(line, "entering screen") == nullptr &&
-      std::strstr(line, "switch from \"") == nullptr && std::strstr(line, "mousetransfer lbutton up") == nullptr) {
+      std::strstr(line, "switch from \"") == nullptr && std::strstr(line, "mousetransfer lbutton up") == nullptr &&
+      std::strstr(line, "mousetransfer lbutton down") == nullptr &&
+      std::strstr(line, "mousetransfer injected lbutton") == nullptr) {
     return;
   }
   const SOCKET s = mtNotifySocket();

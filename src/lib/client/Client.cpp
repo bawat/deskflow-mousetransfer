@@ -285,13 +285,25 @@ void Client::keyUp(KeyID id, KeyModifierMask mask, KeyButton button)
   m_screen->keyUp(id, mask, button);
 }
 
+// MouseTransfer: a CLIENT reports the left press / release the server relays to it, for the same
+// reason the server reports its own (Server::onMouseDown): an elevated window in front blinds the
+// Medium wrapper's button reads, and this core injects the press itself. Deliberately NOT the
+// server's "mousetransfer lbutton up" text -- the wrapper treats that one as the SERVER's physical
+// release and keys cross-machine drops on it -- and the release says "release" so no substring of it
+// can ever match that marker. Additive log only; no behaviour change. (kButtonLeft == 1.)
 void Client::mouseDown(ButtonID id)
 {
+  if (id == kButtonLeft) {
+    LOG_INFO("mousetransfer injected lbutton down");
+  }
   m_screen->mouseDown(id);
 }
 
 void Client::mouseUp(ButtonID id)
 {
+  if (id == kButtonLeft) {
+    LOG_INFO("mousetransfer injected lbutton release");
+  }
   m_screen->mouseUp(id);
 }
 
