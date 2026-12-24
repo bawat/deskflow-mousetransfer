@@ -1748,3 +1748,25 @@ any elevated window. The core runs as LocalSystem and sees every press, so it no
 
 All three are added to the loopback event push (an elevated core's stdout is block-buffered, too late
 for an animation). **Additive logging only -- no KVM behaviour change.**
+
+## MT-keysheld: say which keys a screen is left holding, and why they went down (2026-12-24)
+
+Files: `src/lib/deskflow/KeyState.{h,cpp}` (`fakeKeyDown`, `fakeKeyRepeat`, `updateModifierKeyState`,
+`fakeAllKeysUp`, new `mtNotePressed` / `mtLogKeysHeld`).
+
+A Shift got stuck down on a CLIENT (typing 5 gave %) and was cured by crossing away and back. That cure
+is `Screen::leaveSecondary -> fakeAllKeysUp`, which releases only keys THIS core pressed -- so the stuck
+key was one the core itself held. Nothing in any log could say whether the server had sent a Shift down
+with no matching up, or the core had pressed the Shift itself while turning a character into keys (the
+server had en-GB + en-US loaded, the client en-GB only) and not let go of it.
+
+The core now dates each synthetic key's 0 -> down edge and remembers the KeyID whose press put it down
+(a modifier added for a character records that character). When `fakeAllKeysUp` has anything to
+release, it logs one permanent INFO line first:
+
+    (illustrative) MT-keysheld: leaving with 1 key(s) this core pressed still down - releasing: button=0x02a vk=0xa0 server-held(server key 0x02a) for=0xefe1 down 31.2s
+
+`server-held` = a server key is still down on it (the server never sent the release, or someone is
+holding it across the crossing -- the age tells the two apart); `core-added` = no server key is down on
+it, so the core pressed it while mapping a character and kept it. Codes only, one line per leave, and
+only when something is released. **Additive logging only -- no KVM behaviour change.**

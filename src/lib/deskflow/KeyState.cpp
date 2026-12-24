@@ -6,12 +6,15 @@
  */
 
 #include "deskflow/KeyState.h"
+#include "arch/Arch.h"
 #include "base/Log.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <list>
+#include <string>
 
 static const KeyButton kButtonMask = (KeyButton)(IKeyState::s_numButtons - 1);
 
@@ -678,6 +681,8 @@ void KeyState::init()
   memset(&m_syntheticKeys, 0, sizeof(m_syntheticKeys));
   memset(&m_keyClientData, 0, sizeof(m_keyClientData));
   memset(&m_serverKeys, 0, sizeof(m_serverKeys));
+  memset(&m_mtPressedAt, 0, sizeof(m_mtPressedAt));
+  memset(&m_mtPressedFor, 0, sizeof(m_mtPressedFor));
 }
 
 void KeyState::onKey(KeyButton button, bool down, KeyModifierMask newState)
@@ -826,8 +831,10 @@ void KeyState::fakeKeyDown(KeyID id, KeyModifierMask mask, KeyButton serverID, c
   }
 
   auto localID = (KeyButton)(keyItem->m_button & kButtonMask);
+  m_mtPressingFor = id;
   updateModifierKeyState(localID, oldActiveModifiers, m_activeModifiers);
   if (localID != 0) {
+    mtNotePressed(localID, id);
     // note keys down
     ++m_keys[localID];
     ++m_syntheticKeys[localID];
@@ -884,7 +891,9 @@ bool KeyState::fakeKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyB
     --m_syntheticKeys[oldLocalID];
 
     // note keys down
+    m_mtPressingFor = id;
     updateModifierKeyState(localID, oldActiveModifiers, m_activeModifiers);
+    mtNotePressed(localID, id);
     ++m_keys[localID];
     ++m_syntheticKeys[localID];
     m_keyClientData[localID] = keyItem->m_client;
@@ -941,6 +950,7 @@ bool KeyState::fakeKeyUp(KeyButton serverID)
 
 void KeyState::fakeAllKeysUp()
 {
+  mtLogKeysHeld();
   Keystrokes keys;
   for (KeyButton i = 0; i < IKeyState::s_numButtons; ++i) {
     if (m_syntheticKeys[i] > 0) {
@@ -953,6 +963,69 @@ void KeyState::fakeAllKeysUp()
   memset(&m_serverKeys, 0, sizeof(m_serverKeys));
   m_activeModifiers.clear();
   m_mask = pollActiveModifiers();
+}
+
+void KeyState::mtNotePressed(KeyButton button, KeyID cause)
+{
+  // Only the 0 -> down edge is the press worth dating: an auto-repeat or a second server key
+  // mapped to the same local button must not make a long-held key look fresh.
+  if (button == 0 || m_syntheticKeys[button] > 0) {
+    return;
+  }
+  m_mtPressedAt[button] = ARCH->time();
+  m_mtPressedFor[button] = cause;
+}
+
+void KeyState::mtLogKeysHeld() const
+{
+  // MT-keysheld (permanent, MouseTransfer): this screen is being left while keys THIS core
+  // pressed are still down, and fakeAllKeysUp is about to release them. Holding a key across a
+  // crossing does this legitimately (Ctrl held while moving over), so the line carries what
+  // tells the two apart: how long each key has been down and why it went down.
+  //   server-held  - the server sent this key down and has not sent it up. Seconds old while
+  //                  nobody is holding anything = the server lost (or never sent) the release.
+  //   core-added   - no server key is down on it: the core pressed it itself while turning a
+  //                  character into keys (e.g. a Shift that one layout needs and the other does
+  //                  not) and did not let go of it.
+  // `for` is the KeyID (Deskflow's character/key code) whose press put it down; vk is the
+  // platform's client data for the button (the virtual-key code on Windows). Codes only -
+  // never a run of typed characters - and at most one line per leave.
+  const double now = ARCH->time();
+  std::string held;
+  int count = 0;
+  for (KeyButton i = 0; i < IKeyState::s_numButtons; ++i) {
+    if (m_syntheticKeys[i] <= 0) {
+      continue;
+    }
+    int serverID = -1;
+    for (KeyButton s = 0; s < IKeyState::s_numButtons; ++s) {
+      if (m_serverKeys[s] == i) {
+        serverID = s;
+        break;
+      }
+    }
+    char one[160];
+    const double age = (m_mtPressedAt[i] > 0) ? now - m_mtPressedAt[i] : -1.0;
+    if (serverID >= 0) {
+      snprintf(
+          one, sizeof(one), "%sbutton=0x%03x vk=0x%02x server-held(server key 0x%03x) for=0x%04x down %.1fs",
+          count ? "; " : "", static_cast<unsigned>(i), static_cast<unsigned>(m_keyClientData[i]),
+          static_cast<unsigned>(serverID), static_cast<unsigned>(m_mtPressedFor[i]), age
+      );
+    } else {
+      snprintf(
+          one, sizeof(one), "%sbutton=0x%03x vk=0x%02x core-added for=0x%04x down %.1fs", count ? "; " : "",
+          static_cast<unsigned>(i), static_cast<unsigned>(m_keyClientData[i]),
+          static_cast<unsigned>(m_mtPressedFor[i]), age
+      );
+    }
+    held += one;
+    ++count;
+  }
+  if (count == 0) {
+    return;
+  }
+  LOG_INFO("MT-keysheld: leaving with %d key(s) this core pressed still down - releasing: %s", count, held.c_str());
 }
 
 bool KeyState::fakeMediaKey(KeyID)
@@ -1121,6 +1194,7 @@ void KeyState::updateModifierKeyState(
   }
   for (deskflow::KeyMap::ButtonToKeyMap::const_iterator i = pressed.begin(); i != pressed.end(); ++i) {
     if (i->first != button) {
+      mtNotePressed(i->first, m_mtPressingFor);
       m_keys[i->first] = 1;
       m_syntheticKeys[i->first] = 1;
       m_keyClientData[i->first] = i->second->m_client;

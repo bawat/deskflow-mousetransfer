@@ -219,6 +219,23 @@ private:
   // otherwise it's the local KeyButton synthesized for the server key.
   KeyButton m_serverKeys[s_numButtons];
 
+  // MouseTransfer (MT-keysheld): where each synthesized key came from, so that fakeAllKeysUp
+  // can say what it released when a screen is left with keys still down. That release is the
+  // ONLY thing that clears a key this core pressed and never let go of (2026-12-24: a Shift
+  // stuck on a client, cured by crossing away and back, with nothing in any log to say whether
+  // the server sent a down without an up or the core added the Shift itself to type a
+  // character). m_mtPressedAt is ARCH->time() when the key went 0 -> down; m_mtPressedFor is
+  // the KeyID whose press put it down (a modifier the core adds for a character records that
+  // character). m_mtPressingFor carries the KeyID into updateModifierKeyState. Diagnostics
+  // only: nothing reads these to decide anything.
+  double m_mtPressedAt[s_numButtons];
+  KeyID m_mtPressedFor[s_numButtons];
+  KeyID m_mtPressingFor = 0;
+
+  // MouseTransfer: record a synthetic key's 0 -> down edge, and log what fakeAllKeysUp releases.
+  void mtNotePressed(KeyButton button, KeyID cause);
+  void mtLogKeysHeld() const;
+
   IEventQueue *m_events;
 
   bool m_isLangSyncEnabled;
